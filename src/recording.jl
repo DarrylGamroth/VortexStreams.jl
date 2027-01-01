@@ -183,6 +183,8 @@ unchanged. Ticks are exact integers in the recording clock.
     submitted = false
     try
         fields = map_fields(C) do i, _
+            # Keep each heterogeneous column index constant on Julia 1.10.
+            @inline
             input_block(w, w.columns[i], w.buffers[i], n)
         end
         f(NamedTuple{Names}(fields))

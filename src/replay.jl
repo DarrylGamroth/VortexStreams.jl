@@ -27,8 +27,9 @@ function exposure_mean!(dest::Vector{Float64}, exposure::Exposure, starts::Vecto
                         stops::Vector{Int64}, values::Matrix{Float32})
     length(starts) == length(stops) == size(values, 2) && length(dest) == size(values, 1) ||
         throw(DimensionMismatch("expected one interval per column"))
-    any(x -> Base.mightalias(dest, x), (starts, stops, values)) &&
+    if Base.mightalias(dest, starts) || Base.mightalias(dest, stops) || Base.mightalias(dest, values)
         throw(ArgumentError("overlapping buffers"))
+    end
     fill!(dest, 0.0)
     return @ccall libvortex.vx_exposure_mean(exposure::Exposure, starts::Ptr{Int64},
         stops::Ptr{Int64}, length(starts)::Csize_t, values::Ptr{Float32},
