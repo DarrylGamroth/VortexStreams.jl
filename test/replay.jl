@@ -23,6 +23,16 @@ end
     @test VortexStreams.exposure_mean!(avg, a, starts, stops, values)
     @test avg == [4, 5]
     @test (@allocated VortexStreams.exposure_mean!(avg, a, starts, stops, values)) == 0
+    @test_throws DimensionMismatch VortexStreams.exposure_mean!(avg, a, starts, stops[1:1], values)
+    # Simulate different views of one native buffer. Reject overlap before clearing the output.
+    GC.@preserve avg begin
+        ticks = unsafe_wrap(Vector{Int64}, Ptr{Int64}(pointer(avg)), 2)
+        samples = unsafe_wrap(Matrix{Float32}, Ptr{Float32}(pointer(avg)), (2, 2))
+        @test_throws ArgumentError VortexStreams.exposure_mean!(avg, a, ticks, stops, values)
+        @test_throws ArgumentError VortexStreams.exposure_mean!(avg, a, starts, ticks, values)
+        @test_throws ArgumentError VortexStreams.exposure_mean!(avg, a, starts, stops, samples)
+        @test avg == [4, 5]
+    end
     starts[2] = 3
     @test !VortexStreams.exposure_mean!(avg, a, starts, stops, values)
 end
@@ -72,14 +82,27 @@ end
                 @test VortexStreams.resolve_source(table, ref) == 1:2
                 @test (@allocated replay_origin(index)) == 0
                 region = (1:2, 2:3, 1:1)
-                VortexStreams.batches(index, :image; region, capacity = 4) do reader
+                @test_throws ArgumentError VortexStreams.batches(identity, index, :image; capacity = 0)
+                @test_throws ArgumentError VortexStreams.batches(identity, index, :absent; capacity = 4)
+                @test_throws DimensionMismatch VortexStreams.batches(identity, index, :image;
+                    capacity = 4, region = (1:2,))
+                @test_throws ArgumentError VortexStreams.batches(identity, index, :image;
+                    capacity = 4, region = (0:1, 2:3, 1:1))
+                expired = VortexStreams.batches(index, :image; region, capacity = 4) do reader
+                    @test eltype(reader) == UInt16
+                    @test_throws ArgumentError deepcopy(reader)
                     dest = zeros(UInt16, size(reader))
                     ids = [16, 1, 6, 1]
                     replay_batch!(dest, reader, ids)
                     @test dest == images[region..., ids]
                     @test (@allocated replay_batch!(dest, reader, ids)) == 0
                     @test_throws BoundsError replay_batch!(dest, reader, [0, 1, 2, 3])
+                    @test_throws DimensionMismatch replay_batch!(dest, reader, [1])
+                    empty_batch = similar(dest, (2, 2, 1, 0))
+                    @test VortexStreams.readrows!(empty_batch, reader, Int[]) === empty_batch
+                    return reader
                 end
+                @test_throws ArgumentError replay_batch!(zeros(UInt16, size(expired)), expired, 1:4)
                 if isdefined(@__MODULE__, :CUDA)
                     VortexStreams.gpu_batches(index, :image; region, capacity = 4) do reader
                         dest = CUDA.zeros(UInt16, size(reader))
