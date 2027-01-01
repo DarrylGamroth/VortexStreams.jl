@@ -1,0 +1,41 @@
+name: CUDA coverage
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full tested commit
+        required: true
+        type: string
+      report:
+        description: LCOV from the local CUDA tests
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check revision and CUDA source paths
+        env:
+          REVISION: ${{ inputs.revision }}
+          REPORT: ${{ inputs.report }}
+        run: |
+          test "$GITHUB_SHA" = "$REVISION"
+          printf '%s\n' "$REPORT" > cuda.info
+          grep -qE '^DA:[0-9]+,[1-9]' cuda.info
+          if grep -Ev '^(SF:ext/[a-zA-Z0-9_]+\.jl|DA:[0-9]+,[0-9]+|L[HF]:[0-9]+|end_of_record|)$' cuda.info; then
+            exit 1
+          fi
+          diff <(git ls-files ext | grep -i 'cuda.*\.jl$' | sort) <(sed -n 's/^SF://p' cuda.info | sort)
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: cuda.info
+          disable_search: true
+          flags: cuda
+          use_oidc: true
+          fail_ci_if_error: true

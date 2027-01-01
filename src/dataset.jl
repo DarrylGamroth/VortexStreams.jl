@@ -317,6 +317,9 @@ function read(w::FeedWindow, column::Symbol)
     end
 end
 
+"""Read a tensor column from a feed window into a CUDA array. Requires the CUDA extension."""
+function curead! end
+
 function Vortex.with_scan_session(f, w::AbstractRecordingWindow)
     check_index(w.index)
     Vortex.capabilities().recording_source ||

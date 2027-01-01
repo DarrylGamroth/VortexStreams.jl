@@ -67,3 +67,33 @@ prefix. It does not simulate device power loss.
 CI runs the package tests and Aqua on Julia LTS and stable. The stable job
 reports Julia coverage to Codecov. Dependabot checks GitHub Actions weekly.
 The package is distributed under [Apache-2.0](LICENSE).
+
+### CUDA coverage
+
+The stable CPU job includes the entire package in its coverage report.
+Maintainers with write access can supplement it with a real CUDA run.
+Codecov tracks the `cuda` flag separately and carries the last report forward
+between hardware runs. Rerun after changes to the extension, provider or GPU
+tests. A carried report does not establish that a new revision ran on a GPU.
+
+Use a clean checkout of the current main commit. Set `VORTEX_LIBRARY` to the
+compatible CUDA provider and `GPU_PROJECT` to a Julia environment containing
+this checkout via `Pkg.develop`, CUDA 6.6 and CoverageTools. Use a fresh
+checkout without old coverage files. Run from the repository root on Linux
+with a CUDA device, io_uring and direct I/O available.
+
+```bash
+set -e
+test -z "$(git status --porcelain)"
+test -z "$(find ext -iname '*cuda*.cov' -print -quit)"
+export VORTEX_TEST_URING_DIR=/dev/shm
+julia --project="$GPU_PROJECT" --startup-file=no --code-coverage="@$PWD/ext" test/cuda.jl
+julia --project="$GPU_PROJECT" --startup-file=no -e '
+    using CoverageTools
+    files = filter(f -> occursin("cuda", lowercase(f.filename)), process_folder("ext"))
+    LCOV.writefile("lcov.info", files)'
+gh workflow run cuda-coverage.yml --ref main -f revision="$(git rev-parse HEAD)" -F report=@lcov.info
+```
+
+The workflow checks the commit and extension file list and sends the LCOV
+report to Codecov using GitHub OIDC. It runs no CUDA code itself.
