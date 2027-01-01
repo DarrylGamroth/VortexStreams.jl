@@ -368,6 +368,68 @@ example, `sum(Float64, images)` accumulates in Float64 and
 it. Neither needs a converted copy. For elementwise work, use a fused
 broadcast into an existing destination of the current batch shape.
 
+### Bounded row observations
+
+Check `VS.has_bounded_observations()` before using this API with a native
+provider. After the first seal, open a reader with a row budget, an index
+budget in blocks and a tuple of whole fields beginning with `:timestamp`.
+Use `live = true` to include available shared checkpoints and previews.
+Choose independent budgets per feed and reader. The index loads whole sealed
+files for a selection. Reserve at least two complete files, even for a single row.
+The first seal needs timestamp bounds. Open a sealed reader after a new
+short terminal seal.
+
+```julia
+import VortexStreams as VS
+
+camera = VS.open_dataset(ARGS[1])[:camera]
+fields = (:timestamp, :id)
+reference = VS.observations(camera, fields; rows = 64, blocks = 128, live = true) do reader
+    VS.observe(reader; last = 64) do batch, cut
+        @show VS.observation_rows(cut), VS.observation_bounds(cut), batch.id[end]
+        cut
+    end
+end
+
+# Once the selected rows have sealed, open a separately budgeted reader.
+VS.observations(camera, fields; rows = 64, blocks = 128) do reader
+    VS.reopen(reader, reference) do batch, cut
+        @show VS.observation_rows(cut), batch.id[end]
+    end
+end
+```
+
+Use `VS.observe(reader, first_ns, end_ns; predecessor = true)` for a
+half-open timestamp window and up to one preceding row. The predecessor
+counts toward the row budget. Equal timestamps can cross seals.
+
+Use `VS.observe(reader, 17:22) do batch, cut ... end` for an explicit
+one-based inclusive range of physical accepted rows. To include a
+predecessor, request its row in that range and include it in the budget.
+Row ordinals stay fixed across rotations. Boundaries from
+`VS.observation_bounds` are the last visible, checkpointed, sealed and known
+durable row ordinals. A zero boundary indicates no rows known at that tier.
+Visibility and durability are distinct.
+
+The callback owns the borrow until it exits. It may keep the reference or
+copy column values. The same reader can advance after the callback.
+`VS.reconcile` verifies an earlier reference using current support at any
+available tier. `VS.reopen` verifies against sealed files. Both require the
+same projection and return a fresh reference and a borrowed batch to the
+callback. Changed contents or identity, missing evidence, unavailable rows
+and exhausted budgets produce a `VortexError` with the native cause.
+`VS.observation_stats` reports reserved index and output bytes and cumulative
+manifest and payload bytes read. Decode workspace and live mappings are
+outside these counters. Use the other plans for filters and crops.
+
+The reference binds the canonical feed path, recording header, schema,
+ordered fields, absolute accepted rows and their projected bytes. Include
+every field needed for replay. Calling `reopen` on a single row still
+verifies the entire contributing file. References do not retain files,
+establish durability or authenticate a hostile archive. The reference layout
+is experimental and a moved dataset needs new references. See the
+[callback benchmark](benchmark/observations.jl).
+
 ### Native scans over sealed files
 
 Pass either a timeline window or a bounded time-index window to `Vortex.scan`

@@ -30,5 +30,6 @@ include("time_index.jl")
 include("replay.jl")
 include("live.jl")
 include("window_batches.jl")
+include("observations.jl")
 
 end
