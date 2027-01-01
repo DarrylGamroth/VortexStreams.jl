@@ -19,17 +19,16 @@ requires io_uring, sufficient locked memory and storage supporting direct I/O.
 using Pkg
 # Add this registry once, alongside General.
 Pkg.Registry.add(Pkg.RegistrySpec(url = "https://github.com/DarrylGamroth/PackageRegistry.git"))
-Pkg.add("VortexStreams")
+Pkg.add(["Vortex", "VortexStreams"])
 ```
 
 This installs [Vortex.jl](https://github.com/DarrylGamroth/Vortex.jl)
-and its [CPU provider](https://github.com/DarrylGamroth/Vortex_jll.jl).
-Add `Vortex` directly for examples that import it. The provider includes
-the stream API. Embedded DuckDB requires a compatible custom build.
+and VortexStreams with the [CPU provider](https://github.com/DarrylGamroth/Vortex_jll.jl).
+The provider includes the stream API. Embedded DuckDB requires a compatible custom build.
 Load DiskArrays 0.4 alongside VortexStreams to enable lazy tensor indexing.
 
-For GPU windows with Vortex 0.1.2 or later, install `CUDA` and `VortexCUDA_jll`
-in the same project before importing VortexStreams. The combined library
+For GPU windows, run `Pkg.add(["CUDA", "VortexCUDA_jll"])` in the same
+project before importing either client. The combined library
 supports CPU operations immediately. Import CUDA.jl when you need GPU
 operations such as `Vortex.cuscan` on a feed window. Existing CPU windows
 remain usable without changing providers or restarting Julia.
