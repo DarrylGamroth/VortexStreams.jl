@@ -1,0 +1,34 @@
+name = "VortexStreams"
+uuid = "a60b29ba-e3f2-4270-926a-fe29c136d4f6"
+version = "0.1.0"
+
+[deps]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
+Vortex = "525d4260-83bc-47e3-982f-8a1e1a1d2267"
+
+[weakdeps]
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+DiskArrays = "3c3547ce-8d99-4f5e-a174-61eb10b00ae3"
+
+[extensions]
+VortexStreamsCUDAExt = "CUDA"
+VortexStreamsDiskArraysExt = "DiskArrays"
+
+[compat]
+Aqua = "0.8.19"
+Test = "1"
+CUDA = "6.6"
+Dates = "1"
+DiskArrays = "0.4"
+Tables = "1"
+Vortex = "0.1"
+julia = "1.10"
+
+[extras]
+DiskArrays = "3c3547ce-8d99-4f5e-a174-61eb10b00ae3"
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Aqua", "DiskArrays", "Test"]
