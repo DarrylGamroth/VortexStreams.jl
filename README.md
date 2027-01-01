@@ -25,8 +25,14 @@ Pkg.add("VortexStreams")
 This installs [Vortex.jl](https://github.com/DarrylGamroth/Vortex.jl)
 and its [CPU provider](https://github.com/DarrylGamroth/Vortex_jll.jl).
 Add `Vortex` directly for examples that import it. The provider includes
-the stream API. CUDA and embedded DuckDB need a separate compatible build.
+the stream API. Embedded DuckDB requires a compatible custom build.
 Load DiskArrays 0.4 alongside VortexStreams to enable lazy tensor indexing.
+
+For GPU windows with Vortex 0.1.2 or later, install `CUDA` and `VortexCUDA_jll`
+in the same project before importing VortexStreams. The combined library
+supports CPU operations immediately. Import CUDA.jl when you need GPU
+operations such as `Vortex.cuscan` on a feed window. Existing CPU windows
+remain usable without changing providers or restarting Julia.
 
 ## Read a recorded feed
 
@@ -76,10 +82,10 @@ Codecov tracks the `cuda` flag separately and carries the last report forward
 between hardware runs. Rerun after changes to the extension, provider or GPU
 tests. A carried report does not establish that a new revision ran on a GPU.
 
-Use a clean checkout of the current main commit. Set `VORTEX_LIBRARY` to the
-compatible CUDA provider and `GPU_PROJECT` to a Julia environment containing
-this checkout via `Pkg.develop`, CUDA 6.6 and CoverageTools. Use a fresh
-checkout without old coverage files. Run from the repository root on Linux
+Use a clean checkout of the current main commit. Set `GPU_PROJECT` to a
+Julia environment containing this checkout via `Pkg.develop`, Vortex 0.1.2
+or later, VortexCUDA_jll, CUDA 6.6 and CoverageTools. Use a fresh checkout
+without old coverage files. Run from the repository root on Linux
 with a CUDA device, io_uring and direct I/O available.
 
 ```bash
