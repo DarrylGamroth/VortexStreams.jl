@@ -28,6 +28,14 @@ function measure(f::F, expected, runs) where {F}
     allocations = native_allocations() - before
     @assert bytes == 0
     @assert allocations == 0 allocations
+    # Preserve time order before computing percentiles, as in read_policy.
+    if haskey(ENV, "VX_BENCH_SAMPLES")
+        open(ENV["VX_BENCH_SAMPLES"], "w") do io
+            for sample in samples
+                println(io, sample)
+            end
+        end
+    end
     sort!(samples)
     @assert runs >= 100
     print("runs=$runs ns=$elapsed allocations=$allocations julia_bytes=$bytes ",
