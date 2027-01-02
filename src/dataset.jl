@@ -64,13 +64,18 @@ end
 
 clock_id(feed::Feed) = clock_id(feed.dataset)
 
-function feed_example(spec)
+function feed_buffer(spec)
     spec in PRIMITIVES && return spec[]
     spec isa Tuple && length(spec) >= 2 && first(spec) in PRIMITIVES ||
         throw(ArgumentError("expected a numeric type or (type, dimensions...)"))
     T, dims = first(spec), Base.tail(spec)
     all(d -> d isa Integer && d > 0, dims) || throw(ArgumentError("invalid shape"))
-    return tensors(Array{T}(undef, dims..., 0))
+    return Array{T}(undef, dims..., 0)
+end
+
+function feed_example(spec)
+    buffer = feed_buffer(spec)
+    return buffer isa Vector ? buffer : tensors(buffer)
 end
 
 """

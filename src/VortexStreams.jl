@@ -39,5 +39,6 @@ include("replay.jl")
 include("live.jl")
 include("window_batches.jl")
 include("observations.jl")
+include("memory.jl")
 
 end

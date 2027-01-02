@@ -72,6 +72,63 @@ julia --project=. test/recording_crash.jl
 The second check exits child writers abruptly and verifies the surviving
 prefix. It does not simulate device power loss.
 
+## Volatile streams and early checkpoints
+
+This API requires a native provider with `VortexStreams.has_memory_streams()`.
+Use `MemoryFeed` for bounded retention without a dataset directory. Start
+with a file-backed `Feed` when data must survive shutdown.
+
+```julia
+import VortexStreams as VS
+
+feed = VS.MemoryFeed((; id = UInt16, image = (UInt16, 32, 32));
+                     block_rows = 2, blocks = 32, shared = true,
+                     bit_width = (; image = 12))
+counts = VS.record(feed; slots = 4) do writer, history
+    VS.project(history, (:timestamp, :id, :image); batch_rows = 2) do reader
+        accepted = VS.acquire!(writer; wait = false) do block
+            block.timestamp .= (100, 110)
+            block.id .= (1, 2)
+            fill!(block.image, 12)
+        end
+        # Poll on the consumer side. Admission never waits for a reader.
+        if accepted && timedwait(() -> VS.progress(writer).published >= 2, 1) == :ok
+            VS.refresh!(reader)
+            rows = VS.time_range(reader, 100, 120)
+            if !isnothing(rows) && !isempty(rows)
+                VS.read(reader, rows) do batch
+                    @show batch.id[1] batch.image[2][1, 1]
+                end
+            end
+        end
+    end
+end
+```
+
+The recorder publishes complete blocks asynchronously. A final short block
+closes admission. A volatile recording never advances `written` or `durable`.
+With `shared = false` (default), the ring lives in the process heap. With
+`shared = true`, `io = VS.memfd(history)` returns a read-only Linux descriptor
+wrapped as an IOStream. Transfer the descriptor to a trusted peer, close each
+owned stream after use and open a reader with
+`VS.history(f, feed, io)` using matching geometry, schema and packing.
+A descriptor number is local to its process. Holders keep the ring alive
+after the producer exits. Use matching native builds.
+
+For file checkpoints, start `VS.record(feed; rows_per_file, live_blocks = 1,
+history_blocks = 32)` and attach with `VS.history(f, feed)` while recording.
+Zero history blocks restrict reads to the current file checkpoint. Positive
+capacity selects the recent encoded ring. This plan works before the first
+seal. It reads complete columns from published blocks. Use the seal index for
+older rows and final file tails, and bounded observations for reconciliation.
+
+`refresh!` returns a one-based inclusive range of absolute accepted rows.
+`time_range` intersects a half-open nanosecond interval with that selection.
+Neither operation pins the ring. On eviction, `time_range` and `read` return
+`nothing`. Have the callback return a non-`nothing` result to distinguish
+success. Borrowed values expire when the callback returns. Use handles on
+their opening task. Allocate plans before the hot loop.
+
 ## Bounded observations
 
 VortexStreams 0.1.4 requires Vortex 0.1.3 and the 0.1.2 providers or

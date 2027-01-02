@@ -320,23 +320,27 @@ function record_impl(f, directory, examples, timed;
                 length(cpus)::Csize_t, config::Ref{RecorderConfig},
                 specs::Ptr{ColumnEncoding}, coalesce::Bool, err::ErrorRef)::Handle)
         end
-        try
-            if time_bounds
-                checked(err, @ccall libvortex.vx_recorder_time_bounds(
-                    handle::Handle, err::ErrorRef)::Cint)
-            end
-            w = Recorder{names,typeof(columns)}(handle, columns, n, current_task(), err,
-                Vector{View}(undef, length(bits)), zeros(UInt64, 6), UInt(0), false)
-            try
-                f(w)
-                checked(err, @ccall libvortex.vx_recorder_finish(handle::Handle, err::ErrorRef)::Cint)
-                return progress(w)
-            finally
-                w.handle = C_NULL
-            end
-        finally
-            @ccall libvortex.vx_recorder_free(handle::Handle)::Cvoid
+        return with_recorder(f, handle, err, names, columns, n, time_bounds)
+    end
+end
+
+function with_recorder(f, handle, err, names, columns, n, time_bounds)
+    try
+        if time_bounds
+            checked(err, @ccall libvortex.vx_recorder_time_bounds(
+                handle::Handle, err::ErrorRef)::Cint)
         end
+        w = Recorder{names,typeof(columns)}(handle, columns, n, current_task(), err,
+            Vector{View}(undef, length(columns)), zeros(UInt64, 6), UInt(0), false)
+        try
+            f(w)
+            checked(err, @ccall libvortex.vx_recorder_finish(handle::Handle, err::ErrorRef)::Cint)
+            return progress(w)
+        finally
+            w.handle = C_NULL
+        end
+    finally
+        @ccall libvortex.vx_recorder_free(handle::Handle)::Cvoid
     end
 end
 
