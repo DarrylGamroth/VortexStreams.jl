@@ -14,6 +14,9 @@ end
         dataset = VS.create(root)
         camera = VS.create_table(dataset, :camera; id = UInt32, image = (UInt16, 2, 3))
         fields = (:timestamp, :id, :image)
+        if !haskey(ENV, "VORTEX_LIBRARY")
+            @test VS.has_bounded_observations()
+        end
         if !VS.has_bounded_observations()
             @test_throws Vortex.VortexError VS.observations(identity, camera, fields;
                                                           rows = 2, blocks = 2)

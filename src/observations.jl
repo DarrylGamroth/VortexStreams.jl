@@ -33,14 +33,7 @@ Base.deepcopy_internal(::ObservationReader, ::IdDict) =
 Tables.schema(reader::ObservationReader) = reader.owner.schema
 
 """Whether the loaded native provider supports bounded observations."""
-function has_bounded_observations()
-    return Vortex.Libdl.dlopen(libvortex) do library
-        all(name -> Vortex.Libdl.dlsym_e(library, name) != C_NULL,
-            (:vx_observation_open, :vx_observation_tail, :vx_observation_rows,
-             :vx_observation_window, :vx_observation_verify, :vx_observation_get_stats, :vx_observation_release,
-             :vx_observation_free))
-    end
-end
+has_bounded_observations() = Vortex.capabilities().bounded_observations
 
 """
     observations(f, feed, columns; rows, blocks, live = false)
