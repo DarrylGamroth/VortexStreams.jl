@@ -3,6 +3,10 @@
 
 # Filtered window reductions from Julia and Rust
 
+See the [follow-up comparison](QUERY_TAILS.md) for the REVOLT latency
+traces, the faster Float32 loop and local JLL measurements. The results
+below describe the earlier implementation.
+
 For ordered summaries, Julia's median latency was within 1.5% of
 standalone Rust on all six feeds. The native Float32 energy reduction
 through Julia was within 1.2%. Fast summation lowered Julia's LLOWFS
