@@ -2,11 +2,7 @@
 # SPDX-FileCopyrightText: Copyright the Vortex contributors
 
 """Whether the loaded provider supports planned volatile recordings."""
-function has_memory_streams()
-    return Libdl.dlopen(libvortex) do lib
-        Libdl.dlsym_e(lib, :vx_history_open) != C_NULL
-    end
-end
+has_memory_streams() = Vortex.capabilities().memory_streams
 
 """
     MemoryFeed(columns; blocks, block_rows = 1, shared = false, bit_width = (;))

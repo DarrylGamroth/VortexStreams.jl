@@ -117,8 +117,9 @@ were `2afee6e` (vortex-stream), `4d5b55c52` (vortex) and `42168ad`
 | Vortex fork with the updated C interface | `390cc9b1e` |
 | Julia reader | `a9e092a` and Vortex.jl 0.1.3 |
 
-The published JLLs at 0.1.2+0 predate these entry points. Use a separate
-process with the matching native build for this experiment. No changes to
+JLLs from 0.1.3+0 include these entry points. To repeat the original
+allocation-counting experiment with its exact revisions, use a separate
+process with the matching native build. No changes to
 package preferences or a running recorder are necessary.
 
 ```sh
