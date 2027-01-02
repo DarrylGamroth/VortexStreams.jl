@@ -11,6 +11,8 @@ native_allocations() = @ccall libvortex.vx_allocation_count()::Csize_t
 
 function measure(f::F, expected, runs) where {F}
     samples = Vector{UInt64}(undef, runs)
+    # Match read_policy. Let runtime setup threads run before warming on one CPU.
+    sleep(0.005)
     for _ in 1:8
         @assert f() == expected
     end
@@ -25,7 +27,7 @@ function measure(f::F, expected, runs) where {F}
     elapsed = time_ns() - begin_ns
     allocations = native_allocations() - before
     @assert bytes == 0
-    @assert allocations == 0
+    @assert allocations == 0 allocations
     sort!(samples)
     @assert runs >= 100
     print("runs=$runs ns=$elapsed allocations=$allocations julia_bytes=$bytes ",

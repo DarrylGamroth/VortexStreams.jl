@@ -54,6 +54,11 @@ key matching and replay. The [recording guide](RECORDING.md) covers queue
 capacity, compression, overload and durability. Live visibility can precede
 durability. Check final receipts before qualifying a recording.
 
+The [window reduction guide](FEEDS.md#reduce-selected-coordinates) covers
+fast Float32 sums, cached summaries and `mapreduce` on selected coordinates.
+These require a [newer native build](benchmark/REDUCTIONS.md). The published
+0.1.2+0 providers still support the existing reader API.
+
 ## Tests
 
 From this repository with both registries installed, run

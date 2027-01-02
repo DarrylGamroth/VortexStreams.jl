@@ -228,6 +228,61 @@ Vortex total ordering. Use `max_rows` when also calling `read!`. It limits
 the number of **matching** rows in the destination. Summaries can span
 larger windows. For disjunctions or computed predicates use a general scan.
 
+### Reduce selected coordinates
+
+With the [native query build](benchmark/REDUCTIONS.md), check
+`VS.has_window_reductions()` before requesting fast summation, caching
+sealed summaries or mapping a window. Older providers retain their ordered
+summaries and live cache. Select a raw Float32 field for this example.
+
+```julia
+import Vortex
+import VortexStreams as VS
+
+function analyze(reader, lo, hi)
+    selected = VS.window(reader, lo, hi)
+    stats = VS.summarize(selected)
+    energy = mapreduce(abs2 ∘ Float64, +, selected; init = 0.0)
+    above = mapreduce(x -> x > 0.1f0, +, selected; init = 0)
+    return (; stats, energy, above)
+end
+
+VS.timeindex(commands; capacity = 4096) do index
+    filter = Vortex.col(:quality) == UInt32(0)
+    VS.project(index, :payload; filter, sum_order = :fast, summary_blocks = 128) do r
+        first = analyze(r, lo, hi)
+        VS.refresh!(r)
+        second = analyze(r, lo, hi)
+        return first, second, VS.block_counts(r).summaries
+    end
+end
+```
+
+Use `live = true` for contiguous published blocks after the first seal.
+A window describes time bounds on the reader's current prefix. Reusing it
+after refresh can include new matching data. Keep it on the opening task
+inside the projection callback.
+
+* The default `sum_order = :ordered` adds sequentially in Float64.
+  `:fast` permits independent lanes on Float32. Use the default with
+  caching off for reproducible physical-order sums.
+* A positive `summary_blocks` reserves a fixed number of summaries.
+  Each entry matches one physical block and the exact selected row range.
+  Hits skip projected payload reads. Boundaries can still need timestamp
+  reads. Caching groups additions by block, which can change rounding.
+  Neither this cache nor fast summation applies to `mapreduce`.
+* Rust handles the predicate, I/O and decoding. Whole selected 12-bit
+  FastLanes tiles of UInt16 are summarized during unpacking. The native
+  Float32 energy path widens before squaring. Custom Julia functions
+  receive individual values in physical order through a loop over each
+  borrowed span. Tensor row boundaries are implicit. An empty mapped
+  selection returns `init`.
+* Use isbits functions and a fixed isbits accumulator. Keep the operation
+  allocation-free and warm it before timing. A callback must not reenter
+  its index. Exceptions return to the caller after Rust releases the span.
+  For general Julia array operations use [streaming batches](#stream-planned-windows-in-batches)
+  instead.
+
 ### Repeat an observation across rotation
 
 Choose the last 16 **accepted** rows, then apply the filter. A missing
