@@ -5,6 +5,11 @@ SPDX-FileCopyrightText: Copyright the Vortex contributors
 
 # Recording and analyzing tensor streams
 
+For a bounded volatile stream use [MemoryFeed](README.md#volatile-streams-and-early-checkpoints).
+It has no directory, file rotation or durable receipts. Compare
+[the four storage modes](FEEDS.md#choose-a-live-reader) before choosing
+a writer. The file layout and recovery rules below apply to file recordings.
+
 The experimental Linux recorder accepts one stream of named, fixed-shape
 primitive tensors. Give each stream and each restart a fresh, existing
 directory. Share a clock ID and epoch only between synchronized sensors.

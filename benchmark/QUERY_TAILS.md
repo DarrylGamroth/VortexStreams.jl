@@ -148,8 +148,9 @@ and `VortexStreams.has_window_reductions()`. Use separate Julia processes.
 The before and after artifact tree hashes are
 `cef8f2259cffb2eb68640a6d36efd0682eef3b11` and
 `908bd163d937fa5c0632039ceab40dad79652e2e`.
-These are local benchmark artifacts. The published 0.1.2+0 provider lacks
-the reduction exports. A release will need updated CPU and CUDA artifacts.
+These are local benchmark artifacts. The 0.1.2+0 provider lacked the
+reduction exports. Both 0.1.3+0 providers now include them. Use the
+registered packages for normal queries.
 
 Set `VX_BENCH_SAMPLES` to a private tmpfs file to capture one duration
 in ns per line in time order. Both drivers overwrite the file after the

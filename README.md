@@ -4,16 +4,19 @@
 [![Coverage](https://codecov.io/gh/DarrylGamroth/VortexStreams.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/DarrylGamroth/VortexStreams.jl)
 
 
-Record and query independently paced timestamped feeds in Julia. Writers
-publish live checkpoints and seal ordinary Vortex files. A consumer can
-refresh a timeline, select a time interval, project columns and crop tensors.
-Each feed has its own clock declaration, schema and block size. Applications
+Record and query independently paced timestamped feeds in Julia. Choose bounded
+heap or memfd retention, or publish checkpoints and seal ordinary Vortex files.
+A consumer can refresh a timeline, select a time interval, project columns and crop tensors.
+File feeds have a clock declaration. All feeds have a schema and block size. Applications
 choose how to synchronize feeds and handle missing data.
 
 ## Install
 
-Use Julia 1.10 or newer on x86-64 Linux with glibc 2.39 or newer. Recording
-requires io_uring, sufficient locked memory and storage supporting direct I/O.
+Use Julia 1.10 or newer on x86-64 Linux with glibc 2.39 or newer. The
+[volatile recorder](#volatile-streams-and-early-checkpoints) runs without
+a dataset directory or io_uring. File recording needs io_uring and enough
+locked memory for registered buffers. Use `direct_io = false` where the
+filesystem cannot support direct I/O.
 
 ```julia
 using Pkg
@@ -21,6 +24,12 @@ using Pkg
 Pkg.Registry.add(Pkg.RegistrySpec(url = "https://github.com/DarrylGamroth/PackageRegistry.git"))
 Pkg.add(["Vortex", "VortexStreams"])
 ```
+
+To upgrade an existing registry installation, run `Pkg.Registry.update()`
+and `Pkg.update("VortexStreams")` in the intended project, then restart
+Julia. Check `VortexStreams.has_memory_streams()` after importing the package.
+Version 0.1.5 requires Vortex 0.1.4 and the 0.1.3 providers or compatible
+updates within the 0.1 series.
 
 This installs [Vortex.jl](https://github.com/DarrylGamroth/Vortex.jl)
 and VortexStreams with the [CPU provider](https://github.com/DarrylGamroth/Vortex_jll.jl).
@@ -74,7 +83,7 @@ prefix. It does not simulate device power loss.
 
 ## Volatile streams and early checkpoints
 
-This API requires a native provider with `VortexStreams.has_memory_streams()`.
+See [which reader to use](FEEDS.md#choose-a-live-reader) for retention and replay.
 Use `MemoryFeed` for bounded retention without a dataset directory. Start
 with a file-backed `Feed` when data must survive shutdown.
 
@@ -115,8 +124,9 @@ owned stream after use and open a reader with
 A descriptor number is local to its process. Holders keep the ring alive
 after the producer exits. Use matching native builds.
 
-For file checkpoints, start `VS.record(feed; rows_per_file, live_blocks = 1,
-history_blocks = 32)` and attach with `VS.history(f, feed)` while recording.
+For a file feed, pass `rows_per_file`, `live_blocks = 1` and
+`history_blocks = 32` to `VS.record`. Attach with `VS.history(f, feed)`
+while recording.
 Zero history blocks restrict reads to the current file checkpoint. Positive
 capacity selects the recent encoded ring. This plan works before the first
 seal. It reads complete columns from published blocks. Use the seal index for
@@ -131,8 +141,6 @@ their opening task. Allocate plans before the hot loop.
 
 ## Bounded observations
 
-VortexStreams 0.1.5 requires Vortex 0.1.4 and the 0.1.3 providers or
-compatible updates within the 0.1 series. CPU installation needs no CUDA.
 Use [bounded observations](FEEDS.md#bounded-row-observations) for
 fixed-capacity selection, checkpoint reconciliation and sealed replay.
 

@@ -13,6 +13,25 @@ There is no requirement to pad a sparse event table to the camera rate.
 Use a pinned observation for multi-feed queries. Compare the feed clocks
 and choose a common visible boundary before selecting rows.
 
+## Choose a live reader
+
+| Need | Writer | Reader and limits |
+| --- | --- | --- |
+| Recent data in one process | `MemoryFeed(...; blocks)` | Use the history passed to `record`. Old blocks expire on wrap. |
+| Recent data in another process | `MemoryFeed(...; blocks, shared = true)` | Transfer the read-only descriptor from `memfd`. Attach with `history` and the same schema and geometry. |
+| Persistent recording before the first seal | File feed with `live_blocks = 1, history_blocks = 0` | `history` reads the current published file checkpoint. |
+| Persistence plus bounded history across rotation | Same file feed with positive `history_blocks` | `history` reads the encoded ring. The worker also writes files. |
+| Reopen a past decision and verify its data | File feed with timestamp bounds | [Bounded observations](#bounded-row-observations) need the first timed seal. |
+
+For the first four cases, [prepare a projection](README.md#volatile-streams-and-early-checkpoints)
+and refresh its accepted-row bounds. Read within `batch_rows` and finish
+using the borrowed columns before returning. A range can expire between
+selection and read. Retry from a new selection only if a newer interval is
+acceptable. For a fixed historical interval retain the files, use the sealed
+index and record gaps explicitly. A volatile feed cannot be flushed into
+a file recording after the fact. The history reader sees published blocks,
+excluding in-progress previews.
+
 ## Clock and layout compatibility
 
 Use `VortexStreams.clock_id(dataset)` or `VortexStreams.clock_id(feed)` during
@@ -230,7 +249,7 @@ larger windows. For disjunctions or computed predicates use a general scan.
 
 ### Reduce selected coordinates
 
-With the [native query build](benchmark/REDUCTIONS.md), check
+Both 0.1.3+0 providers include [window reductions](benchmark/REDUCTIONS.md). Check
 `VS.has_window_reductions()` before requesting fast summation, caching
 sealed summaries or mapping a window. Older providers retain their ordered
 summaries and live cache. Select a raw Float32 field for this example.
@@ -399,9 +418,8 @@ final file visible at setup. The native reader prepares that file once,
 including timestamp and predicate readers. Both time and accepted-row
 windows stay on the planned path. If refresh reveals a new short file,
 finish any older cuts and reopen the projection to include the new file.
-Use a general scan for mixed intermediate layouts. Rebuild the native
-library against vortex-stream with commit `1949624` or its descendants
-if the old provider rejects this case.
+Use a general scan for mixed intermediate layouts. If an older provider rejects a short
+terminal file, update the registered packages and check for a library override.
 
 Select a whole tensor by name, a logical crop using a tuple of one-based
 ranges or a flat physical slice such as `:image => 17:8208`. Use one crop
