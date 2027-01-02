@@ -283,6 +283,15 @@ function filtered_stats!(dest, reader)
     return n == 3 && stats.count == length(dest) && stats.sum > 0
 end
 
+function mapped_stats(reader)
+    w = VortexStreams.window(reader, 2, 7)
+    stats = VortexStreams.summarize(w)
+    energy = mapreduce(abs2 ∘ Float64, +, w; init = 0.0)
+    offset = 1.0
+    adjusted = mapreduce(x -> abs2(x + offset), +, w; init = 2.0)
+    return stats.sum == -13.0 && energy == 67.0 && adjusted == 49.0
+end
+
 @testset "Filtered window reductions" begin
     mktempdir(ENV["VORTEX_TEST_URING_DIR"]) do root
         feed = VortexStreams.create_table(VortexStreams.create(root), :sensor; flag = UInt8,
@@ -343,6 +352,34 @@ end
             VortexStreams.project(index, :slopes; filter = 0 < Vortex.col(:flag)) do reader
                 @test VortexStreams.summarize(reader, 2, 7) ==
                       (; count = 6, min = -6.0f0, max = 1.0f0, sum = -13.0)
+            end
+            @test_throws ArgumentError VortexStreams.project(identity, index, :slopes;
+                                                              sum_order = :unknown)
+            @test_throws ArgumentError VortexStreams.project(identity, index, :image;
+                                                              sum_order = :fast)
+            if VortexStreams.has_window_reductions()
+                past = VortexStreams.project(index, :slopes; filter, summary_blocks = 2,
+                                             sum_order = :fast) do reader
+                    @test mapped_stats(reader)
+                    @test (@allocated mapped_stats(reader)) == 0
+                    @test VortexStreams.block_counts(reader).summaries == 2
+                    w = VortexStreams.window(reader, 5, 7)
+                    @test mapreduce(abs2 ∘ Float64, +, w; init = 42.0) == 42.0
+                    @test mapreduce(identity, +, w; init = 42.0) == 42.0
+                    w = VortexStreams.window(reader, 2, 7)
+                    @test mapreduce(identity, +, w; init = 0.0) == -13.0
+                    @test_throws DomainError mapreduce(sqrt, +, w; init = 0.0)
+                    @test_throws TypeError mapreduce(identity, +, w; init = 0)
+                    @test_throws ArgumentError mapreduce(identity, +, w; init = [1])
+                    @test mapped_stats(reader)
+                    return w
+                end
+                @test_throws ArgumentError mapreduce(identity, +, past; init = 0.0)
+            else
+                @test_throws Vortex.VortexError VortexStreams.project(identity, index,
+                    :slopes; sum_order = :fast)
+                @test_throws Vortex.VortexError VortexStreams.project(identity, index,
+                    :slopes; summary_blocks = 2)
             end
             VortexStreams.project(index, :code) do reader
                 @test VortexStreams.summarize(reader, 1, 8).sum == Int128(typemin(Int64)) * 8

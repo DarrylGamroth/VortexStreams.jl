@@ -8,6 +8,7 @@ mutable struct TimeIndex{F}
     const task::Task
     const err::Base.RefValue{Handle}
     const info::Vector{Int64}
+    visiting::Bool
 end
 
 Base.deepcopy_internal(::TimeIndex, ::IdDict) = throw(ArgumentError("cannot copy a time index"))
@@ -41,7 +42,7 @@ function timeindex(f, feed::Feed; capacity::Integer)
             session::Handle, View(feed.dataset.path)::View, View(name)::View,
             capacity::Csize_t, err::ErrorRef)::Handle)
         try
-            index = TimeIndex(handle, feed, session, current_task(), err, zeros(Int64, 3))
+            index = TimeIndex(handle, feed, session, current_task(), err, zeros(Int64, 3), false)
             try
                 return f(refresh!(index))
             finally
@@ -72,9 +73,14 @@ function window(index::TimeIndex, start, stop)
 end
 
 function Vortex.open_source(session, w::TimeWindow, err)
+    check_index(w.index)
     return checked(err, @ccall libvortex.vx_time_index_source(
         w.index.handle::Handle, session::Handle, w.start::Int64, w.stop::Int64,
         err::ErrorRef)::Handle)
+end
+
+mutable struct FoldFailure
+    exception::Any
 end
 
 mutable struct WindowReader{T,N,I,P}
@@ -85,6 +91,7 @@ mutable struct WindowReader{T,N,I,P}
     const stats::Base.RefValue{NTuple{5,UInt64}}
     const live::Bool
     const latest_ns::Base.RefValue{Int64}
+    const failure::FoldFailure
 end
 
 Base.size(r::WindowReader) = r.dims
@@ -93,7 +100,8 @@ Base.deepcopy_internal(::WindowReader, ::IdDict) =
     throw(ArgumentError("cannot copy a window reader"))
 
 """
-    project(f, index::TimeIndex, column; max_rows = nothing, filter = nothing, live = false, summary_blocks = 0)
+    project(f, index::TimeIndex, column; max_rows = nothing, filter = nothing, live = false,
+            summary_blocks = 0, sum_order = :ordered)
 
 Plan one column from the first sealed file. Pass a symbol for the raw column
 or a native tensor sum or mean expression to read a vector of Float64 values
@@ -107,16 +115,20 @@ With `live = true`, attach to a local shared writer after its first full file
 seals. The reader has its own index with the same block capacity. Call
 `refresh!(reader)` to include completed blocks through the latest contiguous
 prefix of the two live files. The original index remains sealed-only.
-Positive `summary_blocks` enables reuse for exact block ranges on a live reader.
-Floating sums then group additions by block and can round differently.
+Positive `summary_blocks` reserves a fixed cache of exact block selections for
+`summarize` on sealed or live readers. Floating sums then group additions by
+block and can round differently. `sum_order = :fast` allows independent Float64
+lanes for Float32 summaries. The default `:ordered` preserves sequential
+addition within each summary. Neither option changes custom mapped folds.
 """
 function project(f, index::TimeIndex, column::Union{Symbol,Expression};
                  max_rows::Union{Nothing,Integer} = nothing,
                  filter::Union{Nothing,Expression} = nothing, live::Bool = false,
-                 summary_blocks::Integer = 0)
+                 summary_blocks::Integer = 0, sum_order::Symbol = :ordered)
     check_index(index)
-    summary_blocks >= 0 && (iszero(summary_blocks) || live) ||
-        throw(ArgumentError("summary caching requires a live reader"))
+    summary_blocks >= 0 || throw(ArgumentError("expected nonnegative summary_blocks"))
+    sum_order in (:ordered, :fast) || throw(ArgumentError("unknown sum_order"))
+    fast = sum_order === :fast
     isnothing(max_rows) || max_rows > 0 ||
         throw(ArgumentError("expected positive row capacity"))
     schema = Tables.schema(index.feed)
@@ -130,6 +142,9 @@ function project(f, index::TimeIndex, column::Union{Symbol,Expression};
         isnothing(pos) && throw(ArgumentError("unknown field"))
         T, dims, staging = projection_layout(schema.types[pos], capacity)
     end
+    fast && (column isa Expression || T !== Float32) &&
+        throw(ArgumentError("fast summation requires a Float32 column"))
+    (fast || (!live && summary_blocks > 0)) && require_window_reductions()
     handle = with_expressions() do handles
         predicate = isnothing(filter) ? C_NULL : bind!(handles, filter, schema, index.err)
         if column isa Expression
@@ -140,7 +155,12 @@ function project(f, index::TimeIndex, column::Union{Symbol,Expression};
         end
         name = String(column)
         GC.@preserve name begin
-            ptr = if live
+            ptr = if has_window_reductions()
+                @ccall libvortex.vx_window_reader_open_v2(
+                    index.handle::Handle, index.session::Handle, View(name)::View,
+                    predicate::Handle, live::Bool, fast::Bool, summary_blocks::Csize_t,
+                    index.err::ErrorRef)::Handle
+            elseif live
                 @ccall libvortex.vx_window_reader_open_live(
                     index.handle::Handle, index.session::Handle, View(name)::View,
                     predicate::Handle, index.err::ErrorRef)::Handle
@@ -153,12 +173,13 @@ function project(f, index::TimeIndex, column::Union{Symbol,Expression};
         end
     end
     try
-        if summary_blocks > 0
+        if summary_blocks > 0 && !has_window_reductions()
             checked(index.err, @ccall libvortex.vx_window_reader_cache(
                 handle::Handle, summary_blocks::Csize_t, index.err::ErrorRef)::Cint)
         end
         reader = WindowReader{T,length(dims),typeof(index),typeof(staging)}(
-            handle, index, dims, staging, Ref{NTuple{5,UInt64}}(), live, Ref(Int64(0)))
+            handle, index, dims, staging, Ref{NTuple{5,UInt64}}(), live, Ref(Int64(0)),
+            FoldFailure(nothing))
         try
             live && refresh!(reader)
             return f(reader)
@@ -265,7 +286,8 @@ end
 Reduce every element of the matching rows in `[start, stop)` without a dense
 output array. Return `(; count, min, max, sum)` or `nothing` for no matches.
 Integer sums widen to Int128 or UInt128. Floating sums accumulate in Float64
-in physical order. Comparisons and extrema use Vortex total ordering.
+in physical order unless fast summation or block grouping was requested.
+Comparisons and extrema use Vortex total ordering.
 """
 function summarize(r::WindowReader{T}, start, stop) where {T}
     index = r.index
@@ -323,10 +345,11 @@ function query_result(f, result, err)
     return nothing
 end
 
-"""Report cumulative summary reuse, history hits and file selections for a live projection."""
+"""Report cumulative summary reuse, live history hits and live file selections.
+The last two fields are zero for sealed readers."""
 function block_counts(r::WindowReader)
     check_index(r.index)
-    r.live && r.handle != C_NULL || throw(ArgumentError("expected an active live reader"))
+    r.handle != C_NULL || throw(ArgumentError("inactive window reader"))
     counts = Ref{NTuple{3,UInt64}}()
     @ccall libvortex.vx_window_reader_counts(
         r.handle::Handle, counts::Ref{NTuple{3,UInt64}})::Cvoid

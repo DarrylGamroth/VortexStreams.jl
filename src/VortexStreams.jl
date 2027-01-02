@@ -5,6 +5,7 @@
 module VortexStreams
 
 import Dates
+import Libdl
 import Tables
 import Vortex
 import Vortex: read, write
@@ -17,8 +18,14 @@ using Vortex: BatchColumn, BoolView, ErrorRef, Expression, Handle, Lease, Native
               table_array, tensor_batch, tensor_column, tensors, with_expressions,
               with_session, writer_plan
 
+global window_reductions::Bool
+
 function __init__()
     Vortex.require_stream()
+    global window_reductions = Libdl.dlopen(libvortex) do lib
+        all(name -> Libdl.dlsym_e(lib, name) != C_NULL,
+            (:vx_window_reader_open_v2, :vx_window_reader_visit, :vx_window_reader_energy_f32))
+    end
 end
 
 include("compression.jl")
@@ -27,6 +34,7 @@ include("tensor_file.jl")
 include("analysis.jl")
 include("dataset.jl")
 include("time_index.jl")
+include("reductions.jl")
 include("replay.jl")
 include("live.jl")
 include("window_batches.jl")

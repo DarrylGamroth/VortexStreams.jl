@@ -134,6 +134,10 @@ end
                         @test VortexStreams.latest(index) == 4
                         @test (@allocated live_summary!(r, dest)) == 0
                         @test VortexStreams.block_counts(r) == (; summaries = 2, history = 6, files = 0)
+                        if VortexStreams.has_window_reductions()
+                            selected = VortexStreams.window(r, 3, 7)
+                            @test mapreduce(identity, +, selected; init = UInt64(0)) == sum(13:36)
+                        end
                     end
                 end
                 late = VortexStreams.follow(camera; select = :id) do second
@@ -281,6 +285,59 @@ end
                 await_live(reader, 1, 2)
                 for key in (:value, :real, :diff, :offset)
                     @test isequal(VortexStreams.readblock(reader, key), batch[key])
+                end
+            end
+        end
+    end
+end
+
+# Reach the index without retaining it in an isbits closure.
+function reentrant_map(x)
+    VortexStreams.refresh!(task_local_storage(:window_test_index))
+    return x
+end
+
+if VortexStreams.has_window_reductions()
+    @testset "Growing window reductions" begin
+        mktempdir(ENV["VORTEX_TEST_URING_DIR"]) do root
+            ds = VortexStreams.create(root)
+            feed = VortexStreams.create_table(ds, :commands; value = (Float32, 16))
+            values = reshape(Float32.(1:128), 16, 8)
+            VortexStreams.record(feed; rows_per_file = 4, block_rows = 2,
+                                 live_blocks = 1, time_bounds = true,
+                                 direct_io = false) do writer
+                for i in (1, 3, 5)
+                    Vortex.write(writer, (; timestamp = Int64[i, i + 1],
+                                           value = values[:, i:(i + 1)]))
+                end
+                @test timedwait(() -> VortexStreams.progress(writer).durable >= 4,
+                                5.0) == :ok
+                VortexStreams.timeindex(feed; capacity = 4) do index
+                    VortexStreams.project(index, :value; live = true,
+                                          sum_order = :fast, summary_blocks = 4) do r
+                        @test timedwait(() -> VortexStreams.latest(
+                            VortexStreams.refresh!(r)) == 6, 5.0) == :ok
+                        selection = VortexStreams.window(r, 1, 9)
+                        @test VortexStreams.summarize(selection).sum == sum(1:96)
+                        @test mapreduce(abs2 ∘ Float64, +, selection; init = 3.0) ==
+                              3 + sum(abs2, 1:96)
+                        task_local_storage(:window_test_index, index) do
+                            @test_throws ArgumentError mapreduce(reentrant_map, +,
+                                                                 selection; init = 0.0)
+                        end
+                        @test mapreduce(identity, +, selection; init = 0.0) == sum(1:96)
+                    end
+                    VortexStreams.project(index, :value; summary_blocks = 4) do r
+                        selection = VortexStreams.window(r, 1, 9)
+                        @test VortexStreams.summarize(selection).sum == sum(1:64)
+                        Vortex.write(writer, (; timestamp = Int64[7, 8],
+                                               value = values[:, 7:8]))
+                        @test timedwait(() -> VortexStreams.progress(writer).durable >= 8,
+                                        5.0) == :ok
+                        VortexStreams.refresh!(r)
+                        @test VortexStreams.summarize(selection).sum == sum(1:128)
+                        @test VortexStreams.block_counts(r).summaries == 2
+                    end
                 end
             end
         end

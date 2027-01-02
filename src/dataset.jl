@@ -143,6 +143,8 @@ Base.length(index::Timeline) = index.info[1]
 finished(index::Timeline) = !iszero(index.info[3])
 
 function check_index(index)
+    index isa TimeIndex && index.visiting &&
+        throw(ArgumentError("cannot reenter a time index during a reduction"))
     index.task === current_task() && index.handle != C_NULL ||
         throw(ArgumentError("inactive or cross-task feed index"))
 end
